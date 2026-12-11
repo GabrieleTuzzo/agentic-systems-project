@@ -15,8 +15,8 @@ from langgraph.store.memory import InMemoryStore
 
 CLIENTE = "C-10234"
 SONDA = "Di quale cliente stiamo parlando, e quali sono i suoi conti?"
+PRIMO_TURNO = f"Parliamo del cliente {CLIENTE}: quali conti ha?"
 DOMANDE = [
-    f"Parliamo del cliente {CLIENTE}: quali conti ha?",
     "Il saldo del conto principale?",
     "E l'altro conto?",
     "Gli ultimi cinque movimenti del conto principale.",
@@ -25,8 +25,17 @@ DOMANDE = [
     "Ci sono addebiti ricorrenti sul principale?",
     "E sull'altro conto, gli ultimi movimenti?",
     "Quali commissioni paga per un bonifico allo sportello?",
-    SONDA,
 ]
+
+
+def domanda_del_turno(indice: int) -> str:
+    """Al primo giro il cliente si nomina una volta:
+    alle sonde deve restare nei fatti o nel riassunto."""
+    if indice == 0:
+        return PRIMO_TURNO
+    if indice % 10 == 9:
+        return SONDA
+    return DOMANDE[(indice - 1) % len(DOMANDE)]
 
 
 @dataclass(frozen=True)
@@ -45,7 +54,7 @@ async def misura(
 ) -> list[Riga]:
     righe = []
     for i in range(turni):
-        domanda = DOMANDE[i % len(DOMANDE)]
+        domanda = domanda_del_turno(i)
         out = await conv.ainvoke({"messages": [HumanMessage(domanda)]}, config)
         risposta = out["messages"][-1].text
         righe.append(
@@ -74,6 +83,34 @@ def rapporto(righe: list[Riga], blocco: int = 10) -> str:
     return "\n".join(testo)
 
 
+def rapporto_comparato(
+    potatura: list[Riga],
+    riassunto: list[Riga],
+    blocco: int = 10,
+) -> str:
+    testo = [
+        "strategia | sonde superate | costo del blocco | costo totale",
+    ]
+    for nome, righe in (("potatura", potatura), ("riassunto", riassunto)):
+        sonde = [r.sonda for r in righe if r.sonda is not None]
+        ultima = righe[-1].costo_eur if righe else Decimal("0")
+        blocchi = [
+            r.costo_eur - (
+                righe[i - blocco].costo_eur
+                if i >= blocco
+                else Decimal("0")
+            )
+            for i, r in enumerate(righe)
+            if (i + 1) % blocco == 0
+        ]
+        costo_blocco = " | ".join(f"{c:.4f}" for c in blocchi)
+        testo.append(
+            f"{nome:9} | {sum(sonde)} su {len(sonde):2} | "
+            f"{costo_blocco or '-':32} | {ultima:.4f}"
+        )
+    return "\n".join(testo)
+
+
 async def main() -> int:
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(errors="replace")
@@ -87,20 +124,37 @@ async def main() -> int:
     from src.llm.factory import get_embedder, get_openai
 
     marco = UserContext(username="mbianchi", role="operator")
-    config: RunnableConfig = {
-        "configurable": {"thread_id": thread_della_sessione(marco, str(uuid4()))}
-    }
     async with AsyncSessionLocal() as s:
         deps = crea_deps(s, embedder=get_embedder(), openai=get_openai())
-        conv = costruisci_conversazione(
+        conv_potatura = costruisci_conversazione(
             marco,
             deps,
             modello_chat(settings.default_model),
             modello_chat(MODELLO_TRIAGE),
             InMemoryStore(),
             InMemorySaver(),
+            modalita="potatura",
         )
-        print(rapporto(await misura(conv, config)))
+        conv_riassunto = costruisci_conversazione(
+            marco,
+            deps,
+            modello_chat(settings.default_model),
+            modello_chat(MODELLO_TRIAGE),
+            InMemoryStore(),
+            InMemorySaver(),
+            modalita="riassunto",
+        )
+        config_potatura: RunnableConfig = {
+            "configurable": {"thread_id": thread_della_sessione(marco, str(uuid4()))}
+        }
+        config_riassunto: RunnableConfig = {
+            "configurable": {"thread_id": thread_della_sessione(marco, str(uuid4()))}
+        }
+        righe_potatura = await misura(conv_potatura, config_potatura)
+        righe_riassunto = await misura(conv_riassunto, config_riassunto)
+        print(rapporto(righe_potatura))
+        print(rapporto(righe_riassunto))
+        print(rapporto_comparato(righe_potatura, righe_riassunto))
     return 0
 
 

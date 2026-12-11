@@ -3,7 +3,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from langgraph.store.base import BaseStore
+from langgraph.store.base import BaseStore, TTLConfig
 from langgraph.store.postgres.aio import AsyncPostgresStore
 from pydantic import BaseModel, ConfigDict
 
@@ -42,7 +42,7 @@ async def store_postgres(
     scadenza_minuti: float = GIORNI * 24 * 60,
 ) -> AsyncIterator[AsyncPostgresStore]:
     dsn = settings.database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
-    ttl = {
+    ttl: TTLConfig = {
         "default_ttl": scadenza_minuti,
         "refresh_on_read": False,
         "omit_expired": True,

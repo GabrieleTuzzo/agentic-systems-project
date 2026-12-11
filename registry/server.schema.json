@@ -1,0 +1,26 @@
+{
+  "$id": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["name", "title", "description", "version", "remotes"],
+  "properties": {
+    "$schema": {"type": "string"},
+    "name": {"type": "string"},
+    "title": {"type": "string"},
+    "description": {"type": "string"},
+    "version": {"type": "string"},
+    "remotes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["type", "url"],
+        "properties": {
+          "type": {"type": "string"},
+          "url": {"type": "string"}
+        }
+      }
+    },
+    "_meta": {"type": "object"}
+  },
+  "additionalProperties": true
+}
