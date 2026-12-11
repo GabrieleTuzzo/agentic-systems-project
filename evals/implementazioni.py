@@ -16,6 +16,7 @@ from src.agents.tools import build_tools_for
 from src.auth.deps import UserContext
 from src.lc.agente import RispostaAgente, chiamate_vere, come_e_finita, costruisci_agente
 from src.lc.catena import RispostaCitata, costruisci_catena, fonti_verificate
+from src.lg.grafo import costruisci_grafo, stato_iniziale, thread_per
 from src.services.retrieval_service import RetrievalResult
 
 
@@ -132,3 +133,43 @@ class AgentePrebuilt:
             testo += "".join(f" [{fonte}]" for fonte in risposta.fonti)
         costo = costo_messaggi(stato["messages"], self.model)
         return Esito(testo, chiamati, len(vere), stopped_by, costo, risposta)
+
+
+# ---------------------------------------------------------------- 4. il grafo
+class Grafo:
+    nome = "grafo"
+
+    def __init__(
+        self,
+        llm: BaseChatModel,
+        llm_triage: BaseChatModel,
+        model: str,
+        llm_ragiona: BaseChatModel | None = None,
+    ) -> None:
+        self.llm, self.llm_triage, self.model = llm, llm_triage, model
+        self.llm_ragiona = llm_ragiona
+
+    async def rispondi(self, domanda: str, utente: UserContext, deps: Deps) -> Esito:
+        grafo = costruisci_grafo(
+            utente,
+            deps,
+            self.llm,
+            self.llm_triage,
+            InMemorySaver(),
+            modello=self.model,
+            llm_ragiona=self.llm_ragiona,
+        )
+        config: Any = {"configurable": {"thread_id": thread_per(utente)}}
+        stato: dict[str, Any] = await grafo.ainvoke(stato_iniziale(domanda, utente), config)
+        chiamati = [t for c in stato.get("contributi", []) for t in c["tool_calls"]]
+        if stato.get("__interrupt__"):
+            return Esito(
+                "In attesa di approvazione.",
+                [*chiamati, "apri_segnalazione_compliance"],
+                stato["passi"],
+                "awaiting_approval",
+                stato["costo_eur"],
+            )
+        return Esito(
+            stato["risposta"], chiamati, stato["passi"], stato["stopped_by"], stato["costo_eur"]
+        )

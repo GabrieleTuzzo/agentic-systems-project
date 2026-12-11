@@ -25,6 +25,8 @@ dependencies = [
     # G8 — il server MCP
     "fastmcp==4.0.10",
     "langgraph>=1.2.25",
+    "langgraph-checkpoint-postgres>=3.0.0",
+    "psycopg[binary,pool]>=3.2",
     "langchain>=1.5.2",
     "langchain-openai>=1.8.5",
 ]
